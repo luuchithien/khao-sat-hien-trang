@@ -62,6 +62,7 @@ label{display:flex;gap:5px;align-items:center;color:var(--mut)}
   <label><input id="snap" type="checkbox" checked> Lưới 50</label>
   <label><input id="ortho" type="checkbox" checked> Ngang/dọc/45°</label>
   <label><input id="auto" type="checkbox" checked> Số đo tường</label>
+  <label>Kiểu đo <select id="mode"><option value="tim">Giữa tim</option><option value="lot">Lọt lòng</option><option value="phu">Phủ bì</option></select></label>
 </div>
 <script>
 const $=i=>document.getElementById(i),cv=$('cv'),ctx=cv.getContext('2d');
@@ -87,9 +88,9 @@ function geom(it,auto){
     if(it.t=='wall'){
       const h=it.th/2;
       o.push({t:'P',l:'TUONG',fill:'ink',pts:[rot(m,d,-L/2-h,-h),rot(m,d,L/2+h,-h),rot(m,d,L/2+h,h),rot(m,d,-L/2-h,h)]});
-      if(auto&&L>150){const ops=openings(it);
-        if(!ops.length)o.push({t:'T',l:'KICHTHUOC',p:rot(m,ta,0,-(h+110)),s:''+Math.round(L),rot:ta,col:'dim'});
-        else chain(o,it,d,ta,L,h,ops)}
+      if(auto&&L>150){const ops=openings(it),E=wallEnds(it,L,h);
+        if(!ops.length)o.push({t:'T',l:'KICHTHUOC',p:rot(rot(it.a,d,(E[0]+E[1])/2,0),ta,0,-(h+110)),s:''+Math.round(E[1]-E[0]),rot:ta,col:'dim'});
+        else chain(o,it,d,ta,L,h,ops,E)}
     }else{
       const off=it.off||300,sg=off>0?1:-1,mm=rot(m,d,0,off);
       o.push({t:'L',l:'KICHTHUOC',s:'dim',a:rot(m,d,-L/2,80*sg),b:rot(m,d,-L/2,off+80*sg)});
@@ -131,15 +132,28 @@ function hostOf(it){
     if(d<bd){bd=d;best={w,t,L,sd,ang:Math.atan2(dy,dx)}}}
   return best;
 }
+/* Kiểu đo: tim = giữa tim tường; lot = lọt lòng (mặt trong); phu = phủ bì (mặt ngoài). Đầu nối với tường khác dùng độ dày tường đó. */
+function endConn(w,pt){
+  let r=null;const dx=w.b[0]-w.a[0],dy=w.b[1]-w.a[1],L=hyp(dx,dy)||1;
+  for(const x of S.items){if(x===w||x.t!='wall')continue;const[d]=segProj(pt,x.a,x.b);if(d>x.th/2+5)continue;
+    const ex=x.b[0]-x.a[0],ey=x.b[1]-x.a[1],cr=Math.abs(dx*ey-dy*ex)/(L*(hyp(ex,ey)||1)),v=cr<.09?0:x.th;r=r==null?v:Math.max(r,v)}
+  return r;
+}
+function wallEnds(w,L,h){
+  const m=S.mode||'tim';if(m=='tim')return[0,L];
+  const ca=endConn(w,w.a),cb=endConn(w,w.b);
+  if(m=='lot')return[ca==null?0:ca/2,L-(cb==null?0:cb/2)];
+  return[-(ca==null?h:ca/2),L+(cb==null?h:cb/2)];
+}
 function extOf(it,h){if(it.t!='col'||it.round)return it.w/2;const f=(it.rot||0)-h.ang;return Math.abs(Math.cos(f))*it.w/2+Math.abs(Math.sin(f))*(it.h||it.w)/2}
 function openings(w){const out=[];for(const it of S.items){const h=hostOf(it);if(!h||h.w!==w)continue;const e=extOf(it,h);out.push({t0:Math.max(0,h.t-e),t1:Math.min(h.L,h.t+e)})}return out.sort((a,b)=>a.t0-b.t0)}
 const kidsOf=w=>S.items.filter(x=>{const h=hostOf(x);return h&&h.w===w}).map(x=>({it:x,x:x.x,y:x.y}));
-function chain(o,it,d,ta,L,h,ops){
-  const R=(x,y)=>rot(it.a,d,x,y),ys=-(h+220),parts=[];let pos=0;
-  for(const p of ops){if(p.t0>pos+1)parts.push([pos,p.t0,0]);parts.push([p.t0,p.t1,1]);pos=Math.max(pos,p.t1)}
-  if(L-pos>1)parts.push([pos,L,0]);
-  const bs=[...new Set([0,L,...parts.flatMap(p=>[p[0],p[1]])])];
-  o.push({t:'L',l:'KICHTHUOC',s:'dim',a:R(0,ys),b:R(L,ys)});
+function chain(o,it,d,ta,L,h,ops,E){
+  const R=(x,y)=>rot(it.a,d,x,y),ys=-(h+220),parts=[];let pos=E[0];
+  for(const q of ops){const p={t0:Math.max(E[0],q.t0),t1:Math.min(E[1],q.t1)};if(p.t1-p.t0<1)continue;if(p.t0>pos+1)parts.push([pos,p.t0,0]);parts.push([p.t0,p.t1,1]);pos=Math.max(pos,p.t1)}
+  if(E[1]-pos>1)parts.push([pos,E[1],0]);
+  const bs=[...new Set([E[0],E[1],...parts.flatMap(p=>[p[0],p[1]])])];
+  o.push({t:'L',l:'KICHTHUOC',s:'dim',a:R(E[0],ys),b:R(E[1],ys)});
   for(const b of bs){o.push({t:'L',l:'KICHTHUOC',s:'dim',a:R(b,-h),b:R(b,ys-70)});o.push({t:'L',l:'KICHTHUOC',s:'dim',a:R(b-60,ys+60),b:R(b+60,ys-60)})}
   let sg=0;
   for(const p of parts){const len=p[1]-p[0],s=''+Math.round(len);if(len<20)continue;
@@ -272,7 +286,7 @@ $('bdxf').onclick=()=>out(slug()+'.dxf',new Blob([toDXF()],{type:'application/dx
 $('bpng').onclick=()=>pngCanvas().toBlob(b=>out(slug()+'.png',b));
 $('bdir').onclick=pickDir;
 $('open').onclick=()=>$('file').click();
-$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{S=JSON.parse(await f.text());hist=[];redo=[];sel=-1;cur=null;$('pname').value=S.name;fit();save()}catch(_){$('st').textContent='File không hợp lệ'}e.target.value=''};
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{S=JSON.parse(await f.text());hist=[];redo=[];sel=-1;cur=null;$('pname').value=S.name;$('mode').value=S.mode||'tim';fit();save()}catch(_){$('st').textContent='File không hợp lệ'}e.target.value=''};
 $('pname').oninput=e=>{S.name=e.target.value;save()};
 
 /* ---------- thao tác ---------- */
@@ -416,6 +430,7 @@ $('ofs').addEventListener('change',()=>{
 });
 $('dup').onclick=()=>{if(sel<0)return;push();const c=JSON.parse(JSON.stringify(S.items[sel]));mv(c,300,300);S.items.push(c);sel=S.items.length-1;save();render()};
 $('auto').onchange=render;
+$('mode').onchange=()=>{S.mode=$('mode').value;save();render()};
 addEventListener('keydown',e=>{
   const typing=/INPUT|SELECT/.test(document.activeElement.tagName);
   if(e.code=='Space'&&!typing){space=true;e.preventDefault()}
@@ -427,7 +442,7 @@ addEventListener('keyup',e=>{if(e.code=='Space')space=false});
 addEventListener('resize',resize);
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',render);
 try{const j=localStorage.getItem('khaosat');if(j){const d=JSON.parse(j);if(d&&Array.isArray(d.items)){S=d;if(d.v)V=d.v}}}catch(e){}
-$('pname').value=S.name;ui();resize();
+$('pname').value=S.name;$('mode').value=S.mode||'tim';ui();resize();
 if(!window.showDirectoryPicker)$('bdir').hidden=true;
 $('st').textContent=S.items.length?'Đã khôi phục bản lưu trước':'Chọn công cụ Tường rồi chạm/kéo để vẽ';
 </script></body></html>
